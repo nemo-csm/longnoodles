@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nemo的影音收藏</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-dark: #1A1E2C;
+            --main-blue: #4A6C92;
+            --accent-red: #D05351;
+            --text-light: #DAE7E6;
+            --text-gray: #9CAFB7;
+            --bubble-bg: rgba(26, 30, 44, 0.9);
+            --transition: all 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+            --pick-blue: #4A6C92;
+            --cursor-transition: all 0.08s linear;
+            /* 优化：缩短轮播过渡时间，调整动画曲线让衔接更流畅 */
+            --carousel-transition: left 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            /* 大小渐变的基础缩放比例 */
+            --center-scale: 1.05; /* 中间最大 */
+            --side-scale-1: 0.98; /* 紧邻中间的 */
+            --side-scale-2: 0.92; /* 再外侧的 */
+            --base-scale: 0.9;    /* 最外侧的（可视区域外的默认） */
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Noto Serif SC', serif;
+            cursor: none !important;
+        }
+        html, body {
+            height: 100%;
+            width: 100%;
+            overflow: hidden;
+            scroll-behavior: smooth;
+            position: fixed;
+            top: 0;
+            left: 0;
+        }
+        body {
+            background: url('guitar-bg.jpg') center/cover fixed;
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            line-height: 1.7;
+            position: relative;
+        }
+        body::after {
+            content: '';
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(26, 30, 44, 0.8);
+            z-index: -1;
+        }
+
+        /* 页面容器 */
+        .pages-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        .page {
+            width: 100vw;
+            height: 100vh;
+            position: absolute;
+            top: 0;
+            left: 0;
+            padding: 4rem 3rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            transition: var(--transition);
+            z-index: 1;
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+        #page1 { z-index: 2; }
+        #page2 { transform: translateY(100%) scale(0.95); opacity: 0.8; z-index: 1; }
+        #page3 { transform: translateY(200%) scale(0.9); opacity: 0.6; z-index: 1; }
+
+        /* 自定义光标 */
+        .custom-cursor {
+            position: fixed;
+            width: 22px;
+            height: 22px;
+            background-color: var(--accent-red);
+            border-radius: 50%;
+            z-index: 99999 !important;
+            pointer-events: none;
+            transition: var(--cursor-transition);
+            transform: translate3d(-50%, -50%, 0);
+            box-shadow: 0 0 8px rgba(208, 83, 81, 0.5);
+            will-change: left, top;
+        }
+        .custom-cursor.pick {
+            width: 32px;
+            height: 26px;
+            background-color: var(--accent-red);
+            border-radius: 50% 50% 30% 30%;
+            transform: translate3d(-50%, -50%, 0) rotate(-15deg) !important;
+        }
+        .custom-cursor.btn {
+            width: 26px;
+            height: 26px;
+            background-color: var(--accent-red);
+            box-shadow: 0 0 12px rgba(208, 83, 81, 0.7);
+        }
+        .custom-cursor.nav-pick {
+            width: 32px;
+            height: 26px;
+            background-color: var(--pick-blue);
+            border-radius: 50% 50% 30% 30%;
+            transform: translate3d(-50%, -50%, 0) rotate(-15deg) !important;
+            box-shadow: 0 0 8px rgba(74, 108, 146, 0.7);
+        }
+
+        /* 导航栏 */
+        .nav-main {
+            position: fixed;
+            top: 2rem;
+            right: 2rem;
+            z-index: 9998;
+            display: flex;
+            gap: 1.2rem;
+            display: none;
+        }
+        .nav-main.show {
+            display: flex;
+        }
+        .nav-btn {
+            padding: 1rem 1.8rem;
+            background-color: var(--main-blue);
+            color: var(--text-light);
+            border: none;
+            border-radius: 6px;
+            font-size: 1.1rem;
+            font-weight: 500;
+            transition: var(--transition);
+        }
+        .nav-btn:hover {
+            background-color: var(--accent-red);
+            transform: translateY(-3px);
+            box-shadow: 0 4px 12px rgba(208, 83, 81, 0.3);
+        }
+
+        /* 首页样式 */
+        #page1 .profile-wrap {
+            max-width: 900px;
+            margin: 0 auto;
+            padding: 2rem;
+            background-color: var(--bubble-bg);
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+            border: 1px solid rgba(74, 108, 146, 0.3);
+        }
+        .profile-img {
+            width: 220px;
+            height: 220px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 4px solid var(--main-blue);
+            margin-bottom: 2rem;
+            box-shadow: 0 0 20px rgba(74, 108, 146, 0.5);
+            display: block;
+            margin-left: auto;
+            margin-right: auto;
+        }
+        .profile-name {
+            font-size: 3.5rem;
+            margin-bottom: 1rem;
+            color: var(--text-light);
+            text-shadow: 0 2px 8px rgba(0,0,0,0.3);
+            text-align: center;
+        }
+        .profile-desc {
+            font-size: 1.6rem;
+            color: var(--text-gray);
+            font-style: italic;
+            margin-bottom: 2rem;
+            text-align: center;
+            line-height: 1.5;
+        }
+        .profile-intro {
+            font-size: 1.2rem;
+            line-height: 1.8;
+            color: var(--text-light);
+            margin-bottom: 3rem;
+            max-width: 700px;
+            margin-left: auto;
+            margin-right: auto;
+            padding: 1.5rem;
+            background-color: rgba(255, 255, 255, 0.05);
+            border-radius: 8px;
+        }
+        .profile-tag {
+            display: flex;
+            gap: 1.5rem;
+            justify-content: center;
+            flex-wrap: wrap;
+            margin-bottom: 4rem;
+        }
+        .tag-item {
+            padding: 0.8rem 1.8rem;
+            background-color: rgba(74, 108, 146, 0.2);
+            border: 1px solid var(--main-blue);
+            border-radius: 30px;
+            font-size: 1rem;
+            color: var(--text-light);
+            transition: var(--transition);
+        }
+        .tag-item:hover {
+            background-color: rgba(74, 108, 146, 0.5);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        .scroll-hint {
+            color: var(--text-gray);
+            font-size: 1.2rem;
+            animation: bounce 2s infinite;
+            text-align: center;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(10px); }
+        }
+
+        /* 乐评/电影页面样式 */
+        #page2 .style-list {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 1.5rem;
+            margin-bottom: 4rem;
+            width: 100%;
+            max-width: 800px;
+        }
+        #page2 .style-item {
+            padding: 1.2rem;
+            background-color: var(--bubble-bg);
+            border-radius: 6px;
+            text-align: center;
+            font-size: 1.1rem;
+            transition: var(--transition);
+            border: 1px solid transparent;
+        }
+        #page2 .style-item:hover {
+            background-color: rgba(74, 108, 146, 0.2);
+            border-color: var(--main-blue);
+            transform: translateY(-2px);
+        }
+        #page2 h2, #page3 h2 {
+            font-size: 2.2rem;
+            margin-bottom: 2rem;
+            color: var(--main-blue);
+            background-color: var(--bubble-bg);
+            padding: 0.8rem 2rem;
+            border-radius: 8px;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+
+        /* 轮播核心样式（新增：大小渐变动画的基础样式） */
+        .carousel-wrapper {
+            width: 100%;
+            max-width: 1400px;
+            margin: 0 auto;
+            position: relative;
+        }
+        .carousel-container {
+            width: calc(280px * 5); /* 固定显示5个item */
+            height: 400px;
+            overflow: hidden;
+            margin: 0 auto;
+            position: relative;
+            /* 新增：让item的缩放中心在垂直居中 */
+            perspective: 1000px;
+        }
+        .carousel-track {
+            display: flex;
+            gap: 2rem; /* 间距 */
+            position: absolute;
+            top: 0;
+            left: 0;
+            transition: var(--carousel-transition);
+            height: 100%;
+            /* 修复：确保轨道宽度足够容纳所有item（包括克隆的） */
+            width: fit-content;
+        }
+        .carousel-item {
+            flex: 0 0 280px; /* 固定宽度 */
+            height: 380px;
+            background-color: var(--bubble-bg);
+            border-radius: 8px;
+            overflow: hidden;
+            /* 关键：transition包含transform，让缩放动画流畅 */
+            transition: transform 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94), box-shadow 0.3s ease, border-color 0.3s ease;
+            border: 1px solid rgba(218, 231, 230, 0.1);
+            position: relative;
+            z-index: 1;
+            /* 初始缩放 */
+            transform: scale(var(--base-scale));
+            /* 垂直居中 */
+            align-self: center;
+        }
+        /* 保留hover放大效果（优先级高于动态缩放） */
+        .carousel-item:hover {
+            transform: scale(1.08) !important;
+            box-shadow: 0 12px 24px rgba(0, 0, 0, 0.3);
+            border-color: var(--main-blue);
+            z-index: 5;
+        }
+        .carousel-img {
+            width: 100%;
+            height: 280px;
+            object-fit: cover;
+        }
+        .carousel-title {
+            padding: 1.2rem;
+            color: var(--text-light);
+            font-size: 1.15rem;
+            border-top: 1px solid rgba(218, 231, 230, 0.1);
+            text-align: center;
+            background-color: rgba(26, 30, 44, 0.8);
+        }
+
+        /* 轮播按钮：确保点击事件可触发 */
+        .carousel-btn {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            background-color: var(--main-blue);
+            color: var(--text-light);
+            border: none;
+            font-size: 1.5rem;
+            cursor: none !important;
+            z-index: 100; /* 提高z-index，避免被遮挡 */
+            transition: var(--transition);
+            pointer-events: auto; /* 强制开启点击事件 */
+        }
+        .carousel-btn:hover {
+            background-color: var(--accent-red);
+            box-shadow: 0 4px 12px rgba(208, 83, 81, 0.3);
+        }
+        .prev-btn { left: -60px; }
+        .next-btn { right: -60px; }
+
+        /* 预览弹窗 */
+        .preview-modal {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            width: 85%;
+            max-width: 900px;
+            background-color: var(--bubble-bg);
+            border-radius: 12px;
+            padding: 2.5rem;
+            z-index: 9999 !important;
+            opacity: 0;
+            visibility: hidden;
+            transition: var(--transition);
+            border: 1px solid var(--main-blue);
+            box-shadow: 0 16px 32px rgba(0, 0, 0, 0.4);
+            max-height: 80vh;
+            overflow-y: auto;
+        }
+        .preview-modal.active {
+            opacity: 1;
+            visibility: visible;
+            transform: translate(-50%, -50%) scale(1);
+        }
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            z-index: 9998 !important;
+            opacity: 0;
+            visibility: hidden;
+            transition: var(--transition);
+        }
+        .modal-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+        .preview-content {
+            display: grid;
+            grid-template-columns: 1fr 2fr;
+            gap: 2.5rem;
+            align-items: flex-start;
+        }
+        .preview-img {
+            width: 100%;
+            height: auto;
+            min-height: 320px;
+            object-fit: cover;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+        }
+        .preview-title {
+            font-size: 1.8rem;
+            color: var(--main-blue);
+            margin-bottom: 1rem;
+        }
+        .preview-text-container {
+            margin: 1.5rem 0;
+        }
+        .preview-desc {
+            line-height: 1.8;
+            color: var(--text-light) !important;
+            font-size: 1.1rem;
+        }
+        .full-desc {
+            display: none;
+            line-height: 1.8;
+            color: var(--text-light) !important;
+            font-size: 1.1rem;
+        }
+        .full-desc.active {
+            display: block;
+        }
+        .detail-btn {
+            padding: 0.9rem 1.8rem;
+            background-color: var(--accent-red);
+            color: var(--text-light);
+            border: none;
+            border-radius: 6px;
+            font-size: 1.1rem;
+            transition: var(--transition);
+        }
+        .detail-btn:hover {
+            background-color: var(--main-blue);
+            transform: translateY(-2px);
+        }
+        .close-btn {
+            position: absolute;
+            top: 1.5rem;
+            right: 1.5rem;
+            background: none;
+            border: none;
+            font-size: 1.8rem;
+            color: var(--text-gray);
+            transition: var(--transition);
+        }
+        .close-btn:hover {
+            color: var(--accent-red);
+        }
+
+        /* 响应式适配 */
+        @media (max-width: 768px) {
+            .page {
+                padding: 2rem 1.5rem;
+            }
+            .custom-cursor {
+                display: none !important;
+            }
+            * {
+                cursor: default !important;
+            }
+            .carousel-container {
+                width: calc(200px * 3);
+                height: 300px;
+            }
+            .carousel-item {
+                flex: 0 0 200px;
+                height: 280px;
+            }
+            .carousel-img {
+                height: 180px;
+            }
+            .carousel-btn {
+                width: 40px;
+                height: 40px;
+                font-size: 1.2rem;
+            }
+            .prev-btn { left: -40px; }
+            .next-btn { right: -40px; }
+            .preview-content {
+                grid-template-columns: 1fr;
+            }
+            .preview-img {
+                min-height: 220px;
+            }
+            .nav-main {
+                top: 1rem;
+                right: 1rem;
+                gap: 0.8rem;
+            }
+            .nav-btn {
+                padding: 0.8rem 1.2rem;
+                font-size: 1rem;
+            }
+            .profile-name {
+                font-size: 2.5rem;
+            }
+            .profile-desc {
+                font-size: 1.3rem;
+            }
+            /* 响应式调整缩放比例 */
+            :root {
+                --center-scale: 1.03;
+                --side-scale-1: 0.97;
+                --side-scale-2: 0.91;
+                --base-scale: 0.88;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 自定义光标 -->
+    <div class="custom-cursor" id="customCursor"></div>
+
+    <!-- 页面容器 -->
+    <div class="pages-container" id="pagesContainer">
+        <!-- 首页（page1） -->
+        <div class="page" id="page1">
+            <div class="profile-wrap">
+                <img src="profile.jpg" alt="我的照片" class="profile-img">
+                <h1 class="profile-name">Nemo</h1>
+                <p class="profile-desc">我们都不是白色的<br>摇滚与光影的记录者</p>
+                <p class="profile-intro">
+                    偏爱后摇的绵长、独立摇滚的反叛、民谣的温柔，也沉迷于光影里的故事与情绪。<br>
+                    这里记录着我钟爱的音乐与电影，每一首旋律、每一帧画面，都是与世界对话的方式。<br>
+                    愿所有孤独的、热烈的、温柔的情绪，都能在音乐与光影里找到归处。
+                </p>
+                <div class="profile-tag">
+                    <div class="tag-item">后摇爱好者</div>
+                    <div class="tag-item">独立音乐</div>
+                    <div class="tag-item">光影记录者</div>
+                    <div class="tag-item">情绪收藏家</div>
+                    <div class="tag-item">情绪捕手</div>
+                </div>
+                <div class="scroll-hint">↓ 下滑查看乐评与观影记录 ↓</div>
+            </div>
+        </div>
+
+        <!-- 乐评页面（page2） -->
+        <div class="page" id="page2">
+            <h2>喜欢的音乐风格</h2>
+            <div class="style-list">
+                <div class="style-item">摇滚偏后摇</div>
+                <div class="style-item">爵士</div>
+                <div class="style-item">R&B</div>
+                <div class="style-item">灵魂乐</div>
+                <div class="style-item">放克</div>
+            </div>
+            <h2>我的私藏歌单</h2>
+            <div class="carousel-wrapper" id="musicCarouselWrapper">
+                <button class="carousel-btn prev-btn" id="musicPrevBtn">←</button>
+                <div class="carousel-container" id="musicCarousel">
+                    <div class="carousel-track" id="musicTrack"></div>
+                </div>
+                <button class="carousel-btn next-btn" id="musicNextBtn">→</button>
+            </div>
+        </div>
+
+        <!-- 电影观后感页面（page3） -->
+        <div class="page" id="page3">
+            <h2>我的观影清单</h2>
+            <div class="carousel-wrapper" id="movieCarouselWrapper">
+                <button class="carousel-btn prev-btn" id="moviePrevBtn">←</button>
+                <div class="carousel-container" id="movieCarousel">
+                    <div class="carousel-track" id="movieTrack"></div>
+                </div>
+                <button class="carousel-btn next-btn" id="movieNextBtn">→</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 导航栏 -->
+    <div class="nav-main" id="navBar">
+        <button class="nav-btn" onclick="switchPage(1)">首页</button>
+        <button class="nav-btn" onclick="switchPage(2)">音乐</button>
+        <button class="nav-btn" onclick="switchPage(3)">电影</button>
+    </div>
+
+    <!-- 预览弹窗 -->
+    <div class="preview-modal" id="previewModal">
+        <button class="close-btn" onclick="closePreview()">×</button>
+        <div class="preview-content" id="previewContent"></div>
+    </div>
+    <div class="modal-overlay" id="modalOverlay" onclick="closePreview()"></div>
+
+    <script>
+        // ========== 全局变量 ==========
+        let currentPage = 1;
+        // 轮播配置（移除加速相关配置，仅保留核心）
+        const carouselConfig = {
+            itemWidth: 280,
+            gap: 32, // 2rem = 32px（与CSS中的gap一致）
+            showCount: 5,
+            autoScrollInterval: 1500, // 自动轮播间隔：1.5秒（点一次翻一张，自动轮播速度不变）
+        };
+        // 计算item总宽度（item宽度+间距）
+        const itemTotalWidth = carouselConfig.itemWidth + carouselConfig.gap;
+
+        // 轮播状态管理（移除加速相关状态，仅保留核心）
+        const carouselState = {
+            music: {
+                track: null,
+                position: 0,
+                itemCount: 0,
+                totalItemCount: 0, // 原始+克隆的总数量
+                timer: null,
+                isPaused: false, // 是否被暂停（按钮hover/wrapper hover）
+            },
+            movie: {
+                track: null,
+                position: 0,
+                itemCount: 0,
+                totalItemCount: 0,
+                timer: null,
+                isPaused: false,
+            }
+        };
+
+        // 内容数据（保持不变）
+        const contentData = {
+            music: [
+                { title: "《余震》- 花墙乐队", cover: "images/album/huaqiang-yuzhen.jpg", preview: "开头机车引擎声直接拽入情绪，副歌的器乐爆发像心事的余震——躁动感里裹着“家人对话采样”的温柔牵绊。", fullDesc: "《余震》是花墙乐队极具代表性的作品，粗粝的吉他riff搭配情绪化的人声，把成长里的迷茫与不甘揉进旋律里，每次听都像被情绪的余震击中，后劲十足。" },
+                { title: "《NAMAS》- 花墙乐队", cover: "images/album/huaqiang-namas.jpg", preview: "迷幻合成器裹着放克贝斯，像把夏夜的晚风灌进耳机，歌词里“把情绪撒在霓虹里”的松弛感拉满。", fullDesc: "《NAMAS》是花墙乐队少有的松弛感作品，放克节奏打底，合成器铺陈出迷幻的氛围，仿佛置身夏夜的街头，所有情绪都能随旋律消散在霓虹里。" },
+                { title: "《雨花亭》- 时过夏末", cover: "images/album/shiguoxiamo-yuhuating.jpg", preview: "后摇的绵长旋律里藏着江南的温柔，雨声采样让整个曲子像浸在湿漉漉的亭子里。", fullDesc: "时过夏末的《雨花亭》是后摇里的江南诗，没有人声，仅靠吉他、贝斯、鼓的层层铺展，就勾勒出雨落亭台的画面，温柔又有力量。" },
+                { title: "《only only》- deca joins", cover: "images/album/deca-only.jpg", preview: "鼓点像心跳慢慢贴上来，主唱的呢喃带着点委屈，简单的旋律裹着粘稠的温柔。", fullDesc: "deca joins的《only only》是慵懒的都市情歌，松弛的编曲搭配主唱独特的嗓音，把暗恋的小心思揉进每一个音符里，适合深夜循环。" },
+                { title: "《惊散的鸟群》- 野岸刊", cover: "images/album/yeankan-jingsandequnqun.jpg", preview: "清冷的吉他开篇，像鸟群惊散时的慌乱，后段的器乐爆发又像情绪的释放。", fullDesc: "野岸刊的《惊散的鸟群》用极简的编曲营造出空旷的氛围，吉他的单音像孤独的鸟叫，后段的爆发则是积压情绪的宣泄，后劲很大。" },
+                { title: "《当星火殆尽》- 野岸刊", cover: "images/album/yeankan-dangxinghuojindai.jpg", preview: "缓慢铺展的旋律里藏着失落，星火殆尽的瞬间，所有情绪都沉了下来。", fullDesc: "《当星火殆尽》是野岸刊的温柔暴击，没有激烈的节奏，却用绵长的旋律把“失去”的情绪拉满，适合安静的夜晚听。" },
+                { title: "《21世纪不适症》- 惘闻", cover: "images/album/wangwen-21shijibushizheng.jpg", preview: "后摇的宏大叙事里，藏着当代人的焦虑与迷茫，器乐的层层递进像情绪的堆积。", fullDesc: "惘闻的《21世纪不适症》精准击中了当代人的精神状态，宏大的编曲搭配细碎的吉他音，把焦虑、迷茫、不甘都揉进旋律里，是后摇里的时代注脚。" },
+                { title: "《山坡上的文慧》- 蒋先贵", cover: "images/album/jiangxiangui-shanposhangdewenhui.jpg", preview: "方言唱腔搭配复古的编曲，像听一个南方小镇的故事，温柔又有画面感。", fullDesc: "蒋先贵的《山坡上的文慧》用广西方言唱出南方小镇的温柔，复古的合成器搭配慵懒的唱腔，仿佛置身山坡上，听风里的故事。" },
+                { title: "《womb of trinity》- 小狗的骨头", cover: "images/album/xiaogoudegutou-womb.jpg", preview: "实验性的编曲里藏着野性，节奏的变化像骨头碰撞的声响，充满张力。", fullDesc: "小狗的骨头的《womb of trinity》是实验摇滚的代表，不规则的节奏搭配嘶吼的人声，充满原始的野性，听感极具冲击力。" },
+                { title: "《哦！天使》- 小狗的骨头", cover: "images/album/xiaogoudegutou-otianshi.jpg", preview: "暴躁的吉他riff搭配戏谑的人声，把“天使”的意象解构得充满反叛。", fullDesc: "《哦！天使》是小狗的骨头的反叛之作，粗粝的吉他搭配戏谑的歌词，打破了“天使”的固有印象，充满摇滚的反叛精神。" }
+            ],
+            movie: [
+                { title: "《白日梦想家》", cover: "images/poster/bairimengxiangjia.jpg", preview: "从爱做白日梦的内向职员，到跨越山海的冒险者，电影用绝美的画面诠释了“走出舒适区”的勇气。", fullDesc: "《白日梦想家》是治愈的冒险片，男主从沉迷幻想的社畜，到踏上真实的冒险之旅，冰岛的极光、喜马拉雅的雪山，每一帧都美到窒息，告诉我们：行动才是对抗平庸的最好方式。" },
+                { title: "《死亡诗社》", cover: "images/poster/siwangshishe.jpg", preview: "“及时行乐”的理念直击人心，基廷老师用独特的方式唤醒学生对生活的热爱。", fullDesc: "《死亡诗社》是关于教育与自我的经典，基廷老师打破刻板的教学方式，鼓励学生“抓住当下”，即使结局遗憾，却让“诗与自由”的种子留在了每个观众心里。" },
+                { title: "《心灵奇旅》", cover: "images/poster/xinlingqilv.jpg", preview: "用奇幻的设定探讨“生命的意义”，不必追求宏大的目标，感受生活的小美好就足够。", fullDesc: "《心灵奇旅》用温柔的奇幻设定，告诉我们生命的意义不在于“伟大的目标”，而在于感受风吹过指尖、吃一口披萨的小美好，治愈了无数焦虑的现代人。" },
+                { title: "《马戏之王》", cover: "images/poster/maxikongwang.jpg", preview: "华丽的歌舞搭配励志的剧情，“与众不同”不是缺陷，而是最珍贵的光芒。", fullDesc: "《马戏之王》是视听盛宴，华丽的歌舞、热血的剧情，把“接纳自我、拥抱不同”的主题展现得淋漓尽致，每一首歌都充满力量。" },
+                { title: "《末路狂花》(1991)", cover: "images/poster/molukuanghua.jpg", preview: "两个普通女性的逃亡之旅，是对男权社会的反抗，也是自我意识的觉醒。", fullDesc: "1991年的《末路狂花》是女性觉醒的经典，从隐忍到反抗，两个女主的逃亡之旅，不仅是对抗不公，更是找回自我的过程，结局的纵身一跃，是最壮烈的自由。" },
+                { title: "《小森林》", cover: "images/poster/xiaosenlin.jpg", preview: "慢节奏的乡村生活，用食物治愈孤独，感受自然与生活的温柔。", fullDesc: "《小森林》没有跌宕的剧情，只有女主回到乡村，用四季的食材做饭、生活的日常，慢节奏的画面治愈了都市人的焦虑，告诉我们：生活的美好藏在一饭一蔬里。" },
+                { title: "《爱乐之城》", cover: "images/poster/ailezhicheng.jpg", preview: "浪漫的歌舞搭配遗憾的爱情，梦想与爱情的取舍，是成年人的必修课。", fullDesc: "《爱乐之城》是浪漫又遗憾的追梦故事，洛杉矶的晚霞、爵士酒吧的旋律，把爱情与梦想的拉扯展现得淋漓尽致，结局的“如果”，是成年人最温柔的和解。" },
+                { title: "《穿普拉达的女王》", cover: "images/poster/chuanpulada de nvwang.jpg", preview: "职场新人的蜕变，在光鲜亮丽的时尚圈，找回自己真正想要的生活。", fullDesc: "《穿普拉达的女王》是职场成长的经典，女主从懵懂新人到时尚圈的得力助手，却在光鲜背后找回了初心，告诉我们：成功的定义，从来不止一种。" },
+                { title: "《情书》", cover: "images/poster/qing shu.jpg", preview: "暗恋的温柔与遗憾，藤井树的名字，是藏在时光里的秘密。", fullDesc: "《情书》是日式纯爱的巅峰，雪地、图书馆、借书卡背后的画像，把暗恋的温柔与遗憾藏在每一个细节里，多年后回头看，才懂那份未曾说出口的爱意。" },
+                { title: "《寻梦环游记》", cover: "images/poster/xunmenghuanyouji.jpg", preview: "用奇幻的设定探讨亲情与梦想，“被遗忘才是真正的死亡”。", fullDesc: "《寻梦环游记》用墨西哥亡灵节的设定，把亲情与梦想的主题揉进奇幻的冒险里，主题曲《Remember Me》一响，总能让人想起那些逝去却未曾忘记的人。" }
+            ]
+        };
+
+        // ========== 1. 自定义光标（保持不变） ==========
+        const customCursor = document.getElementById('customCursor');
+        document.addEventListener('mousemove', (e) => {
+            customCursor.style.left = `${e.clientX}px`;
+            customCursor.style.top = `${e.clientY}px`;
+        });
+
+        const interactiveElements = {
+            'pick': document.querySelectorAll('.carousel-item, .style-item, .tag-item'),
+            'btn': document.querySelectorAll('.carousel-btn, .detail-btn, .close-btn'),
+            'nav-pick': document.querySelectorAll('.nav-btn')
+        };
+        for (const [className, elements] of Object.entries(interactiveElements)) {
+            elements.forEach(el => {
+                el.addEventListener('mouseenter', () => {
+                    customCursor.classList.remove('pick', 'btn', 'nav-pick');
+                    customCursor.classList.add(className);
+                });
+                el.addEventListener('mouseleave', () => {
+                    customCursor.classList.remove('pick', 'btn', 'nav-pick');
+                });
+            });
+        }
+
+        // ========== 2. 页面切换（保持不变） ==========
+        function switchPage(targetPage) {
+            if (currentPage === targetPage) return;
+
+            const pages = document.querySelectorAll('.page');
+            currentPage = targetPage;
+
+            pages.forEach((page, index) => {
+                const pageNum = index + 1;
+                const offset = (pageNum - currentPage) * 100;
+                const opacity = offset === 0 ? 1 : Math.abs(offset) === 100 ? 0.8 : 0.6;
+                const scale = offset === 0 ? 1 : Math.abs(offset) === 100 ? 0.95 : 0.9;
+
+                page.style.transform = `translateY(${offset}%) scale(${scale})`;
+                page.style.opacity = opacity;
+                page.style.zIndex = offset === 0 ? 2 : 1;
+            });
+
+            document.getElementById('navBar').classList.toggle('show', currentPage !== 1);
+        }
+
+        document.addEventListener('wheel', (e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                if (e.deltaY > 0 && currentPage < 3) {
+                    switchPage(currentPage + 1);
+                } else if (e.deltaY < 0 && currentPage > 1) {
+                    switchPage(currentPage - 1);
+                }
+            }
+            e.preventDefault();
+        }, { passive: false });
+
+        let touchStartY = 0;
+        document.addEventListener('touchstart', (e) => {
+            touchStartY = e.touches[0].clientY;
+        });
+        document.addEventListener('touchend', (e) => {
+            const touchEndY = e.changedTouches[0].clientY;
+            const diff = touchEndY - touchStartY;
+            if (diff < -50 && currentPage < 3) {
+                switchPage(currentPage + 1);
+            } else if (diff > 50 && currentPage > 1) {
+                switchPage(currentPage - 1);
+            }
+        });
+
+        // ========== 3. 轮播核心逻辑（关键修改：移除加速，确保点一次翻一张） ==========
+        function initCarousel() {
+            initSingleCarousel('music');
+            initSingleCarousel('movie');
+
+            // 绑定hover事件（包含wrapper和按钮）
+            bindCarouselHover('music');
+            bindCarouselHover('movie');
+
+            // 初始化时执行大小渐变
+            updateItemScale('music');
+            updateItemScale('movie');
+
+            // 启动自动轮播
+            startAutoScroll('music');
+            startAutoScroll('movie');
+        }
+
+        function initSingleCarousel(type) {
+            const track = document.getElementById(`${type}Track`);
+            const state = carouselState[type];
+            state.track = track;
+            state.itemCount = contentData[type].length;
+
+            // 创建原始item
+            contentData[type].forEach((item, index) => {
+                const el = createCarouselItem(type, index, item);
+                track.appendChild(el);
+            });
+
+            // 克隆所有原始item到末尾（实现环状循环）
+            contentData[type].forEach((item, index) => {
+                const el = createCarouselItem(type, index, item);
+                track.appendChild(el);
+            });
+
+            // 记录总数量
+            state.totalItemCount = state.itemCount * 2;
+
+            // 绑定按钮事件（仅执行翻页，移除加速）
+            bindCarouselButtons(type);
+
+            // 监听过渡结束事件
+            track.addEventListener('transitionend', () => {
+                updateItemScale(type);
+                checkAndResetPosition(type);
+            });
+        }
+
+        function createCarouselItem(type, index, item) {
+            const el = document.createElement('div');
+            el.className = 'carousel-item';
+            el.dataset.index = index;
+            el.onclick = () => openPreview(type, index % contentData[type].length);
+            el.innerHTML = `
+                <img src="${item.cover}" alt="${item.title}" class="carousel-img">
+                <div class="carousel-title">${item.title}</div>
+            `;
+            return el;
+        }
+
+        // 绑定按钮事件（核心：点一次翻一张，无加速）
+        function bindCarouselButtons(type) {
+            const prevBtn = document.getElementById(`${type}PrevBtn`);
+            const nextBtn = document.getElementById(`${type}NextBtn`);
+
+            // 下一个按钮：点击一次，翻一张
+            nextBtn.onclick = function() {
+                scrollNext(type);
+            };
+
+            // 上一个按钮：点击一次，翻一张
+            prevBtn.onclick = function() {
+                scrollPrev(type);
+            };
+
+            // 按钮hover时暂停/恢复自动轮播（保持不变）
+            const carouselBtns = [prevBtn, nextBtn];
+            carouselBtns.forEach(btn => {
+                btn.addEventListener('mouseenter', () => {
+                    pauseCarousel(type);
+                });
+                btn.addEventListener('mouseleave', () => {
+                    if (!document.getElementById(`${type}CarouselWrapper`).matches(':hover')) {
+                        resumeCarousel(type);
+                    }
+                });
+            });
+        }
+
+        // 检查并重置位置（实现环状循环，保持不变）
+        function checkAndResetPosition(type) {
+            const state = carouselState[type];
+            const maxLeft = - (state.itemCount * itemTotalWidth);
+
+            // 向右滚动：重置到初始位置
+            if (state.position <= maxLeft) {
+                state.track.style.transition = 'none';
+                state.position = 0;
+                state.track.style.left = `${state.position}px`;
+                void state.track.offsetWidth;
+                state.track.style.transition = getComputedStyle(state.track).transition;
+            }
+
+            // 向左滚动：重置到阈值位置
+            if (state.position > 0) {
+                state.track.style.transition = 'none';
+                state.position = maxLeft;
+                state.track.style.left = `${state.position}px`;
+                void state.track.offsetWidth;
+                state.track.style.transition = getComputedStyle(state.track).transition;
+            }
+        }
+
+        // 执行下一个滚动（点一次翻一张，固定滚动一个item宽度）
+        function scrollNext(type) {
+            const state = carouselState[type];
+            state.position -= itemTotalWidth; // 每次仅滚动一个item的总宽度（一张）
+            state.track.style.left = `${state.position}px`;
+            updateItemScale(type);
+        }
+
+        // 执行上一个滚动（点一次翻一张）
+        function scrollPrev(type) {
+            const state = carouselState[type];
+            state.position += itemTotalWidth; // 每次仅滚动一个item的总宽度（一张）
+            state.track.style.left = `${state.position}px`;
+            updateItemScale(type);
+        }
+
+        // 暂停自动轮播（保持不变）
+        function pauseCarousel(type) {
+            const state = carouselState[type];
+            state.isPaused = true;
+            if (state.timer) {
+                clearInterval(state.timer);
+                state.timer = null;
+            }
+        }
+
+        // 恢复自动轮播（保持不变，移除加速逻辑）
+        function resumeCarousel(type) {
+            const state = carouselState[type];
+            state.isPaused = false;
+            startAutoScroll(type); // 直接启动原速度的自动轮播
+        }
+
+        // 大小渐变（保持不变）
+        function updateItemScale(type) {
+            const container = document.getElementById(`${type}Carousel`);
+            const track = document.getElementById(`${type}Track`);
+            const items = track.querySelectorAll('.carousel-item');
+            const containerRect = container.getBoundingClientRect();
+            const containerCenterX = containerRect.left + containerRect.width / 2;
+
+            items.forEach(item => {
+                const itemRect = item.getBoundingClientRect();
+                const itemCenterX = itemRect.left + itemRect.width / 2;
+                const distance = Math.abs(itemCenterX - containerCenterX);
+
+                let scale;
+                if (distance < itemTotalWidth / 2) {
+                    scale = getComputedStyle(document.documentElement).getPropertyValue('--center-scale');
+                } else if (distance < itemTotalWidth * 1.5) {
+                    scale = getComputedStyle(document.documentElement).getPropertyValue('--side-scale-1');
+                } else if (distance < itemTotalWidth * 2.5) {
+                    scale = getComputedStyle(document.documentElement).getPropertyValue('--side-scale-2');
+                } else {
+                    scale = getComputedStyle(document.documentElement).getPropertyValue('--base-scale');
+                }
+
+                if (!item.matches(':hover')) {
+                    item.style.transform = `scale(${scale})`;
+                }
+            });
+        }
+
+        // 绑定鼠标悬停事件（保持不变）
+        function bindCarouselHover(type) {
+            const wrapper = document.getElementById(`${type}CarouselWrapper`);
+            wrapper.addEventListener('mouseenter', () => {
+                pauseCarousel(type);
+            });
+            wrapper.addEventListener('mouseleave', () => {
+                resumeCarousel(type);
+            });
+        }
+
+        // 启动自动轮播（仅原速度，无加速）
+        function startAutoScroll(type) {
+            const state = carouselState[type];
+            if (!state.isPaused) {
+                if (state.timer) clearInterval(state.timer);
+                // 仅使用原始间隔，无加速
+                state.timer = setInterval(() => {
+                    scrollNext(type);
+                }, carouselConfig.autoScrollInterval);
+            }
+        }
+
+        function stopAutoScroll(type) {
+            const state = carouselState[type];
+            if (state.timer) {
+                clearInterval(state.timer);
+                state.timer = null;
+            }
+        }
+
+        // ========== 4. 预览弹窗（保持不变） ==========
+        function openPreview(type, index) {
+            const item = contentData[type][index];
+            const modal = document.getElementById('previewModal');
+            const content = document.getElementById('previewContent');
+            const overlay = document.getElementById('modalOverlay');
+
+            content.innerHTML = `
+                <img src="${item.cover}" alt="${item.title}" class="preview-img">
+                <div>
+                    <h3 class="preview-title">${item.title}</h3>
+                    <div class="preview-text-container">
+                        <p class="preview-desc">${item.preview}</p>
+                        <p class="full-desc" id="fullDesc">${item.fullDesc}</p>
+                    </div>
+                    <button class="detail-btn" id="detailBtn" onclick="toggleFullDesc()">查看详细评价</button>
+                </div>
+            `;
+
+            modal.classList.add('active');
+            overlay.classList.add('active');
+        }
+
+        function toggleFullDesc() {
+            const fullDesc = document.getElementById('fullDesc');
+            const btn = document.getElementById('detailBtn');
+            const previewDesc = document.querySelector('.preview-desc');
+
+            fullDesc.classList.toggle('active');
+            previewDesc.style.display = fullDesc.classList.contains('active') ? 'none' : 'block';
+            btn.textContent = fullDesc.classList.contains('active') ? '关闭详细评价' : '查看详细评价';
+        }
+
+        function closePreview() {
+            const modal = document.getElementById('previewModal');
+            const overlay = document.getElementById('modalOverlay');
+
+            modal.classList.remove('active');
+            overlay.classList.remove('active');
+
+            const fullDesc = document.getElementById('fullDesc');
+            const btn = document.getElementById('detailBtn');
+            const previewDesc = document.querySelector('.preview-desc');
+            if (fullDesc) fullDesc.classList.remove('active');
+            if (btn) btn.textContent = '查看详细评价';
+            if (previewDesc) previewDesc.style.display = 'block';
+        }
+
+        // 页面加载完成后初始化
+        window.addEventListener('load', initCarousel);
+
+        // 监听窗口大小变化，更新缩放（保持不变）
+        window.addEventListener('resize', () => {
+            updateItemScale('music');
+            updateItemScale('movie');
+        });
+    </script>
+</body>
+</html>
